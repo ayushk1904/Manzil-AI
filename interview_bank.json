@@ -1,0 +1,498 @@
+{
+  "about": "Widely asked interview questions, used when live search is off or finds too few for a role. dsa and sql hold problems a candidate can answer out loud, each with the approach interviewers expect. A family's \"problems\" says which of them it gets. A family with \"fallback\" is only used when no other family matches the role. Add a role family with its own keywords to cover more roles.",
+  "families": [
+    {
+      "name": "Frontend and web",
+      "keywords": [
+        "frontend",
+        "front end",
+        "front-end",
+        "web",
+        "ui",
+        "react",
+        "angular",
+        "vue",
+        "javascript",
+        "wordpress"
+      ],
+      "technical": [
+        "What is the difference between let, const and var in JavaScript?",
+        "What is the virtual DOM, and why does React use it?",
+        "How would you make a website load faster?",
+        "What is the CSS box model?",
+        "What is the difference between Flexbox and CSS Grid, and when would you use each?",
+        "What is event bubbling in JavaScript, and how can you stop it?",
+        "What are promises and async/await in JavaScript?",
+        "How do you make a web page responsive for mobile devices?",
+        "What is CORS, and why does the browser enforce it?",
+        "What is the difference between local storage, session storage and cookies?",
+        "How do you manage state in a React application?",
+        "What does accessibility mean for a website, and how do you make a page accessible?"
+      ],
+      "problems": "dsa"
+    },
+    {
+      "name": "Backend",
+      "keywords": [
+        "backend",
+        "back end",
+        "back-end",
+        "node",
+        "django",
+        "flask",
+        "spring",
+        "api",
+        "java developer",
+        "python developer",
+        "php",
+        "golang"
+      ],
+      "technical": [
+        "What is a REST API, and what makes an API RESTful?",
+        "What is the difference between SQL and NoSQL databases, and when would you choose each?",
+        "How would you design authentication for a web application?",
+        "What is database indexing, and how does it improve performance?",
+        "What is the difference between authentication and authorisation?",
+        "How would you handle a sudden increase in traffic to your API?",
+        "What is caching, and where would you add it in a backend system?",
+        "What are database transactions, and what does ACID mean?",
+        "How do you secure an API against common attacks?",
+        "What is the difference between a process and a thread?",
+        "How do you find and fix a slow database query?",
+        "What is the difference between synchronous and asynchronous processing?"
+      ],
+      "problems": "dsa"
+    },
+    {
+      "name": "Full stack and software engineering",
+      "keywords": [
+        "full stack",
+        "fullstack",
+        "full-stack",
+        "software",
+        "sde",
+        "developer",
+        "programmer",
+        "engineer"
+      ],
+      "technical": [
+        "What happens when you type a URL into the browser and press Enter?",
+        "What is the difference between an array and a linked list?",
+        "Explain object-oriented programming and its four main principles.",
+        "What is the time complexity of searching in a hash map, and why?",
+        "How would you design a URL shortener?",
+        "What is the difference between a stack and a queue? Give a use for each.",
+        "How does Git branching work, and how do you resolve a merge conflict?",
+        "What is the difference between SQL and NoSQL databases?",
+        "How do you test your code before it goes to production?",
+        "What is a REST API, and how does the frontend talk to the backend?",
+        "What are the SOLID principles?",
+        "How do you debug a problem that only happens in production?"
+      ],
+      "problems": "dsa",
+      "fallback": true
+    },
+    {
+      "name": "AI and machine learning",
+      "keywords": [
+        "ai",
+        "ml",
+        "machine learning",
+        "deep learning",
+        "llm",
+        "nlp",
+        "genai",
+        "gen ai",
+        "generative",
+        "computer vision",
+        "data scientist",
+        "artificial intelligence"
+      ],
+      "technical": [
+        "What is the difference between supervised and unsupervised learning?",
+        "What is overfitting, and how do you prevent it?",
+        "Explain the bias-variance trade-off.",
+        "How does a transformer work, and what is self-attention?",
+        "What is retrieval-augmented generation, and when would you use it instead of fine-tuning?",
+        "How do you evaluate a classification model? When is accuracy not enough?",
+        "What are embeddings, and how are they used in semantic search?",
+        "What is the difference between precision and recall?",
+        "How would you reduce hallucinations in an application built on a large language model?",
+        "What is regularisation, and how do L1 and L2 differ?",
+        "How does gradient descent work?",
+        "What is fine-tuning, and what is LoRA?"
+      ],
+      "problems": "dsa"
+    },
+    {
+      "name": "Data analysis",
+      "keywords": [
+        "data analyst",
+        "analyst",
+        "business intelligence",
+        "bi",
+        "power bi",
+        "tableau",
+        "sql",
+        "analytics",
+        "mis",
+        "business analyst",
+        "data engineer"
+      ],
+      "technical": [
+        "What is the difference between INNER JOIN, LEFT JOIN and FULL OUTER JOIN?",
+        "How do you handle missing values in a dataset?",
+        "What is the difference between WHERE and HAVING in SQL?",
+        "How would you explain a complex analysis to a non-technical manager?",
+        "What steps do you follow when you get a new dataset?",
+        "What are window functions in SQL? Give an example.",
+        "What is the difference between a mean and a median, and when would you use each?",
+        "How do you choose the right chart for your data?",
+        "What is an outlier, and how do you deal with one?",
+        "What is A/B testing, and how do you know if a result is significant?",
+        "What is a pivot table, and when do you use one?",
+        "Which key metrics would you track for an e-commerce business?"
+      ],
+      "problems": "sql"
+    },
+    {
+      "name": "DevOps and cloud",
+      "keywords": [
+        "devops",
+        "cloud",
+        "sre",
+        "site reliability",
+        "aws",
+        "azure",
+        "gcp",
+        "infrastructure",
+        "platform"
+      ],
+      "technical": [
+        "What is CI/CD, and why is it important?",
+        "What is the difference between a container and a virtual machine?",
+        "What is Kubernetes, and what problems does it solve?",
+        "What is infrastructure as code? Have you used Terraform?",
+        "How would you monitor a production system?",
+        "What is a load balancer, and how does it work?",
+        "How do you roll back a bad deployment?",
+        "What is the difference between horizontal and vertical scaling?",
+        "How do you keep secrets like API keys safe in a pipeline?",
+        "What is a Dockerfile, and how do you keep images small?",
+        "Explain blue-green and canary deployments.",
+        "How would you investigate a server that is running out of memory?"
+      ]
+    },
+    {
+      "name": "Mobile",
+      "keywords": [
+        "android",
+        "ios",
+        "mobile",
+        "flutter",
+        "react native",
+        "kotlin",
+        "swift"
+      ],
+      "technical": [
+        "What is the activity lifecycle in Android?",
+        "How do you make a mobile app work offline?",
+        "How do you improve the performance of a slow mobile app?",
+        "What is the difference between native and cross-platform apps?",
+        "How do you store data securely on a phone?",
+        "How do you handle different screen sizes?",
+        "What is state management in Flutter or React Native?",
+        "How do you call an API from a mobile app and handle errors?",
+        "How do you test a mobile app?",
+        "What happens when an app goes into the background?"
+      ],
+      "problems": "dsa"
+    },
+    {
+      "name": "Testing and QA",
+      "keywords": [
+        "qa",
+        "test",
+        "testing",
+        "quality",
+        "automation",
+        "sdet",
+        "selenium"
+      ],
+      "technical": [
+        "What is the difference between verification and validation?",
+        "What is the difference between smoke testing and regression testing?",
+        "How do you write a good test case?",
+        "What is the bug life cycle?",
+        "What is the difference between severity and priority?",
+        "Which tests would you automate first, and which would you keep manual?",
+        "How does Selenium work?",
+        "What is the testing pyramid?",
+        "How do you test an API?",
+        "What do you do when a developer says a bug is not a bug?"
+      ]
+    },
+    {
+      "name": "Design",
+      "keywords": [
+        "designer",
+        "ux",
+        "product design",
+        "graphic",
+        "figma"
+      ],
+      "technical": [
+        "Walk me through your design process.",
+        "How do you handle feedback you disagree with?",
+        "What is the difference between UX and UI?",
+        "How do you test whether a design works for users?",
+        "How do you design for accessibility?",
+        "Which design in your portfolio are you most proud of, and why?",
+        "How do you work with developers to make sure a design is built correctly?",
+        "What is a design system, and why is it useful?"
+      ]
+    },
+    {
+      "name": "Business, marketing and sales",
+      "keywords": [
+        "marketing",
+        "sales",
+        "business",
+        "hr",
+        "human resources",
+        "recruit",
+        "operations",
+        "manager",
+        "product",
+        "content",
+        "seo",
+        "finance",
+        "account"
+      ],
+      "technical": [
+        "How would you measure success in this role in the first ninety days?",
+        "Tell me about a campaign or project you ran from start to finish.",
+        "How do you prioritise when everything seems urgent?",
+        "Which tools do you use day to day, and how?",
+        "How do you use data to make decisions?",
+        "How would you handle a difficult customer or stakeholder?",
+        "What trends in this industry are you following?",
+        "How would you explain our product to a new customer?"
+      ]
+    }
+  ],
+  "dsa": [
+    {
+      "question": "Given an array of numbers and a target, how would you find two numbers that add up to the target? What is the time complexity?",
+      "hint": "Brute force checks every pair in O(n squared). Better: one pass with a hash map of values seen so far; for each number, check whether target minus it is already in the map. O(n) time and O(n) space. If the array is sorted, two pointers from both ends give O(n) time and O(1) space."
+    },
+    {
+      "question": "How would you reverse a singly linked list?",
+      "hint": "Walk the list with three pointers, previous, current and next, and point each node's next back to previous. O(n) time and O(1) extra space. A recursive version also works but uses O(n) stack space."
+    },
+    {
+      "question": "How would you detect a cycle in a linked list?",
+      "hint": "Floyd's slow and fast pointers: slow moves one step and fast moves two; if they ever meet there is a cycle, and if fast reaches the end there isn't. O(n) time and O(1) space. A hash set of visited nodes also works but needs O(n) space."
+    },
+    {
+      "question": "How would you check whether a string of brackets, like round, square and curly brackets, is balanced?",
+      "hint": "Use a stack: push every opening bracket; on a closing bracket, the top of the stack must be the matching opening bracket, so pop it. The string is balanced if the stack is empty at the end. O(n) time."
+    },
+    {
+      "question": "How would you check if a string is a palindrome?",
+      "hint": "Two pointers, one at each end, moving inward and comparing characters, optionally ignoring case and non-letters. O(n) time and O(1) space. Reversing the string and comparing also works but uses O(n) space."
+    },
+    {
+      "question": "How would you check whether two strings are anagrams of each other?",
+      "hint": "They must have the same length and the same count of every character: count with a hash map or a 26-slot array in O(n). Sorting both strings and comparing them is O(n log n)."
+    },
+    {
+      "question": "How would you find the contiguous subarray with the largest sum in an array that has negative numbers?",
+      "hint": "Kadane's algorithm: keep the best sum of a subarray ending at the current element, which is the larger of the element alone or the element plus the previous best, and track the overall maximum. O(n) time and O(1) space. Checking every subarray is O(n squared)."
+    },
+    {
+      "question": "How does binary search work, and what is its time complexity?",
+      "hint": "It works on sorted data: compare the target with the middle element and discard the half that can't contain it, repeating until found or empty. O(log n) time. Care is needed with the loop bounds and computing the middle index."
+    },
+    {
+      "question": "How would you find out whether an array contains any duplicates?",
+      "hint": "Add elements to a hash set while scanning and stop when one is already there: O(n) time and O(n) space. Or sort and compare neighbours: O(n log n) time with little extra space."
+    },
+    {
+      "question": "An array holds the numbers from 1 to n with exactly one missing. How would you find the missing number?",
+      "hint": "The expected sum n times n plus 1 over 2, minus the actual sum, gives the missing number. XOR of all indices and values also works. O(n) time and O(1) space."
+    },
+    {
+      "question": "How would you merge two sorted arrays into one sorted array?",
+      "hint": "Two pointers, one per array: repeatedly take the smaller front element, then append what is left of the other array. O(n plus m) time."
+    },
+    {
+      "question": "What is the difference between a stack and a queue? Give a real use of each.",
+      "hint": "A stack is last in, first out: used for undo, function calls and bracket matching. A queue is first in, first out: used for task scheduling, print jobs and breadth-first search."
+    },
+    {
+      "question": "When would you use a linked list instead of an array?",
+      "hint": "An array gives O(1) access by index and is cache friendly, but inserting or deleting in the middle is O(n). A linked list inserts or deletes at a known node in O(1) and grows easily, but has no random access, O(n) search, and extra memory for pointers."
+    },
+    {
+      "question": "How does a hash table work, and what happens when two keys collide?",
+      "hint": "A hash function turns each key into a bucket index, giving O(1) insert and lookup on average. Collisions are handled by chaining, a list per bucket, or open addressing, probing for another slot. The table resizes to keep the load factor low; the worst case is O(n)."
+    },
+    {
+      "question": "What is the difference between breadth-first search and depth-first search, and when would you use each?",
+      "hint": "BFS explores level by level with a queue and finds the shortest path in an unweighted graph. DFS goes as deep as possible first, with a stack or recursion, and suits cycle detection, topological sorting and exploring all paths. Both are O(V plus E)."
+    },
+    {
+      "question": "Compare quicksort and merge sort.",
+      "hint": "Merge sort is always O(n log n) and stable but needs O(n) extra space. Quicksort is O(n log n) on average and sorts in place, but is O(n squared) in the worst case with bad pivots; random or median pivots avoid that. Quicksort is often faster in practice."
+    },
+    {
+      "question": "What is Big O notation, and why does it matter?",
+      "hint": "It describes how the running time or memory of an algorithm grows as the input grows, usually in the worst case, ignoring constants: O(1), O(log n), O(n), O(n log n), O(n squared). It lets you compare approaches for large inputs."
+    },
+    {
+      "question": "How would you find the first non-repeating character in a string?",
+      "hint": "Count every character with a hash map in one pass, then scan the string again and return the first character whose count is 1. O(n) time."
+    },
+    {
+      "question": "How would you find the middle node of a linked list in a single pass?",
+      "hint": "Slow and fast pointers: slow moves one node and fast moves two; when fast reaches the end, slow is at the middle. O(n) time and O(1) space."
+    },
+    {
+      "question": "How would you find the height of a binary tree?",
+      "hint": "Recursively: the height is 1 plus the larger of the heights of the left and right subtrees, with an empty tree as the base case. Or count levels with a breadth-first search. O(n) time."
+    },
+    {
+      "question": "How would you check whether a binary tree is a valid binary search tree?",
+      "hint": "Recurse with the minimum and maximum value allowed for each node, narrowing the range as you go left or right, or do an in-order traversal and check the values are strictly increasing. Comparing a node only with its direct children is a common mistake. O(n) time."
+    },
+    {
+      "question": "How would you find the length of the longest substring without repeating characters?",
+      "hint": "A sliding window with a hash map of where each character was last seen: extend the right end, and when a character repeats inside the window, move the left end past its last position. O(n) time."
+    },
+    {
+      "question": "How would you rotate an array to the right by k steps?",
+      "hint": "Take k modulo n. Reverse the whole array, then reverse the first k elements and the remaining n minus k elements: O(n) time and O(1) space. Copying into a new array at shifted positions also works with O(n) space."
+    },
+    {
+      "question": "How would you find the k-th largest element in an array?",
+      "hint": "Keep a min-heap of size k while scanning: O(n log k). Sorting is O(n log n). Quickselect is O(n) on average."
+    },
+    {
+      "question": "How would you compute the n-th Fibonacci number efficiently?",
+      "hint": "Plain recursion is exponential because it recomputes the same subproblems. Memoisation, or a bottom-up loop that keeps only the last two values, is O(n) time and O(1) space. This is the core idea of dynamic programming."
+    },
+    {
+      "question": "What is dynamic programming? Give an example of a problem it solves.",
+      "hint": "Solving a problem by breaking it into overlapping subproblems and storing their answers so each is solved once, top-down with memoisation or bottom-up with a table. Examples: Fibonacci, climbing stairs, the knapsack problem, longest common subsequence."
+    },
+    {
+      "question": "How would you design an LRU cache where both get and put are fast?",
+      "hint": "Combine a hash map from key to node with a doubly linked list ordered by recent use: on access, move the node to the front; when full, evict the node at the back. Both operations are O(1)."
+    },
+    {
+      "question": "How would you implement a queue using two stacks?",
+      "hint": "Push new items onto an input stack. To dequeue, if the output stack is empty, pop everything from the input stack onto it, then pop from the output stack. Each item moves at most once, so operations are amortised O(1)."
+    },
+    {
+      "question": "Given a list of time intervals, how would you merge the overlapping ones?",
+      "hint": "Sort the intervals by start time, then walk through them: if an interval starts before the last merged interval ends, extend that end to the larger of the two; otherwise start a new merged interval. O(n log n) because of the sort."
+    },
+    {
+      "question": "In a grid of land and water cells, how would you count the number of islands?",
+      "hint": "Scan every cell; when you find land that isn't visited yet, count one island and flood-fill all land connected to it with DFS or BFS, marking those cells visited. O(rows times columns) time."
+    }
+  ],
+  "sql": [
+    {
+      "question": "How would you find the second highest salary from an employee table?",
+      "hint": "SELECT MAX(salary) FROM employees WHERE salary < (SELECT MAX(salary) FROM employees). Or rank distinct salaries with DENSE_RANK() and keep rank 2, or ORDER BY salary DESC with LIMIT 1 OFFSET 1 on distinct salaries. Ties should be handled."
+    },
+    {
+      "question": "What is the difference between WHERE and HAVING?",
+      "hint": "WHERE filters rows before grouping and can't use aggregate functions. HAVING filters groups after GROUP BY and can use aggregates such as COUNT or SUM."
+    },
+    {
+      "question": "Explain the different types of SQL joins with an example.",
+      "hint": "INNER JOIN keeps only rows that match in both tables. LEFT JOIN keeps every row from the left table, with NULLs where there is no match; RIGHT JOIN is the reverse. FULL OUTER JOIN keeps all rows from both. Example: customers and their orders."
+    },
+    {
+      "question": "How would you find duplicate records in a table?",
+      "hint": "GROUP BY the columns that define a duplicate and keep the groups with HAVING COUNT(*) greater than 1. ROW_NUMBER() over a partition of those columns can mark the extra copies to remove."
+    },
+    {
+      "question": "What are window functions? How is ROW_NUMBER different from RANK and DENSE_RANK?",
+      "hint": "Window functions compute over a set of related rows without collapsing them, using OVER with PARTITION BY and ORDER BY. ROW_NUMBER gives every row a unique number. RANK gives ties the same rank and then skips numbers. DENSE_RANK gives ties the same rank without gaps."
+    },
+    {
+      "question": "How would you find the top three products by sales in each category?",
+      "hint": "Rank products within each category with ROW_NUMBER() or DENSE_RANK() OVER (PARTITION BY category ORDER BY sales DESC) in a subquery or CTE, then keep the rows ranked 3 or better."
+    },
+    {
+      "question": "How would you calculate a running total of daily sales?",
+      "hint": "SUM(sales) OVER (ORDER BY sale_date) gives a cumulative total; add PARTITION BY for a running total per group. Without window functions a self-join or correlated subquery works, but it is slower."
+    },
+    {
+      "question": "A dashboard shows sales dropped 20 percent this week. How would you investigate?",
+      "hint": "First check the data itself: pipeline delays, missing data or a changed definition. Then break the drop down by region, product, channel and customer segment, compare with the same period last year for seasonality, and look for internal or external events, such as a price change, an outage or a competitor's campaign."
+    },
+    {
+      "question": "How do you handle missing values in a dataset?",
+      "hint": "First find out why the values are missing. Then remove rows or columns if few or unimportant, fill with the mean, median or mode, forward-fill time series, predict them with a model, or flag them. The choice depends on how much is missing and how it affects the analysis."
+    },
+    {
+      "question": "What is the difference between UNION and UNION ALL?",
+      "hint": "UNION combines results and removes duplicate rows, which costs extra work; UNION ALL keeps every row and is faster. Both need the same number of columns with compatible types."
+    },
+    {
+      "question": "How would you find customers who ordered last month but not this month?",
+      "hint": "Select customers with orders in last month's date range and exclude those with orders this month, using NOT EXISTS, a LEFT JOIN with a NULL check, or EXCEPT."
+    },
+    {
+      "question": "What is the difference between a primary key and a foreign key?",
+      "hint": "A primary key uniquely identifies each row in its table and can't be NULL. A foreign key is a column in one table that refers to the primary key of another, which keeps the relationship between them valid."
+    }
+  ],
+  "behavioural": [
+    "Tell me about a time you faced a difficult problem and how you solved it.",
+    "Tell me about a time you disagreed with a teammate. How did you handle it?",
+    "Describe a time you made a mistake. What did you learn from it?",
+    "Tell me about a time you had to meet a tight deadline.",
+    "Give an example of a time you showed leadership.",
+    "Tell me about a time you had to learn something new quickly.",
+    "Describe a situation where you worked in a team to achieve a goal.",
+    "Tell me about a time you received critical feedback. How did you respond?",
+    "How do you handle pressure or stressful situations?",
+    "Tell me about a project that failed or did not go as planned.",
+    "Tell me about a time you went beyond what was expected of you.",
+    "Describe a time you had to work with someone who was difficult to work with.",
+    "Tell me about a time you had to explain something technical to someone without a technical background.",
+    "Tell me about a decision you made with incomplete information.",
+    "Describe a time you had several tasks at once. How did you decide what to do first?",
+    "Tell me about an achievement you are proud of.",
+    "Tell me about a time you took the initiative to improve something.",
+    "Describe a time you had to adapt to a big change at work or college.",
+    "Tell me about a time you missed a deadline or a goal. What happened?",
+    "Tell me about a time you helped a teammate who was struggling."
+  ],
+  "hr": [
+    "Why do you want to work for our company?",
+    "Why should we hire you?",
+    "What are your greatest strengths?",
+    "What is your biggest weakness?",
+    "Where do you see yourself in five years?",
+    "Why are you interested in this role?",
+    "What motivates you at work?",
+    "How do you keep your skills up to date?",
+    "What are your salary expectations?",
+    "What do you know about our company?",
+    "How would your friends or teammates describe you?",
+    "Are you comfortable working in a team and also on your own?",
+    "Are you willing to relocate or work in shifts if the role needs it?",
+    "What kind of work environment do you do your best work in?",
+    "What did you learn from your internships or college projects that you'll bring to this role?",
+    "How do you handle criticism?",
+    "What would you do in your first 90 days in this role?",
+    "What is one thing you would like to improve about yourself this year?"
+  ]
+}
