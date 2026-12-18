@@ -607,7 +607,7 @@ function renderChatHome() {
     : "Share your resume and I'll guide you with advice built on your real experience.";
   $("suggestions").hidden = !has;
   $("no-resume").hidden = has;
-  $("quote-interview").textContent = `“Give me a mock interview for a ${first} role.”`;
+  $("quote-interview").textContent = "“Take my interview on a voice call, like a real HR round.”";
   $("quote-gaps").textContent = `“What skills am I missing for a ${second} job?”`;
   $("quote-jobs").textContent = `“Find ${first} jobs in ${cityGuess()}”`;
   updateChatChrome();
@@ -1553,6 +1553,441 @@ async function runHubSearch(topic) {
   }
 }
 
+/* ---------- Interview Coach: a voice call with an AI HR interviewer ---------- */
+// The browser speaks and listens with the Web Speech API. The server only writes questions and judges
+// answers, so no audio leaves this computer's browser.
+
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+const CAN_SPEAK = "speechSynthesis" in window;
+const ROLE_SILENCE_MS = 2200;      // A role is a few words, so a short pause means they've finished.
+const ANSWER_SILENCE_MS = 5000;    // People pause to think during an answer.
+const REPEAT_REQUEST = /\b(repeat( the| that)?( question)?|say (that|it) again|come again|pardon|what was the question)\b/i;
+const NOT_SURE = /^(i\s*(do not|don't|dont)\s*know|not sure|no idea|i'?m not sure|i am not sure)/i;
+
+let call = null;           // The call in progress: { id, stage, role, total, turns, question, ... }
+let callCount = 0;
+let recognition = null;
+let silenceTimer = null;
+let chosenVoice = null;
+
+function pickVoice() {
+  if (chosenVoice) return chosenVoice;
+  const voices = speechSynthesis.getVoices().filter((v) => /^en/i.test(v.lang));
+  chosenVoice = voices.find((v) => v.lang === "en-IN")
+    || voices.find((v) => /natural|google uk english female|aria|jenny|zira|samantha/i.test(v.name))
+    || voices.find((v) => /^en-(GB|US)/i.test(v.lang))
+    || voices[0] || null;
+  return chosenVoice;
+}
+if (CAN_SPEAK) speechSynthesis.addEventListener("voiceschanged", () => { chosenVoice = null; });
+
+// Resolves when the text has been spoken, or at once if this browser can't speak.
+function speak(text) {
+  return new Promise((resolve) => {
+    if (!CAN_SPEAK || !text) { resolve(); return; }
+    speechSynthesis.cancel();
+    // One sentence at a time: Chrome stops long utterances after about 15 seconds.
+    const parts = (text.match(/[^.!?]+[.!?]*/g) || [text]).map((p) => p.trim()).filter(Boolean);
+    let left = parts.length;
+    const words = text.split(/\s+/).length;
+    const safety = setTimeout(resolve, (words / 2.2 + 4) * 1000);   // In case the browser never says it's done.
+    const finished = () => { if (--left <= 0) { clearTimeout(safety); resolve(); } };
+    const voice = pickVoice();
+    parts.forEach((part) => {
+      const utterance = new SpeechSynthesisUtterance(part);
+      if (voice) utterance.voice = voice;
+      utterance.lang = voice ? voice.lang : "en-IN";
+      utterance.rate = 1;
+      utterance.onend = finished;
+      utterance.onerror = finished;
+      speechSynthesis.speak(utterance);
+    });
+  });
+}
+
+function stopSpeaking() {
+  if (CAN_SPEAK) speechSynthesis.cancel();
+}
+
+function stopListening() {
+  clearTimeout(silenceTimer);
+  const active = recognition;
+  recognition = null;               // Its end event now does nothing.
+  if (active) active.abort();
+}
+
+// Writes what the user says into `target`, then calls onFinish(text, error) after they stop talking.
+function listen(target, silenceMs, onFinish) {
+  stopListening();
+  const rec = new Recognition();
+  rec.lang = "en-IN";
+  rec.interimResults = true;
+  rec.continuous = true;
+  const before = target.value.trim();
+  let problem = "";
+  rec.onresult = (event) => {
+    const heard = Array.from(event.results).map((r) => r[0].transcript.trim()).join(" ");
+    target.value = [before, heard].filter(Boolean).join(" ");
+    clearTimeout(silenceTimer);
+    silenceTimer = setTimeout(() => rec.stop(), silenceMs);
+  };
+  rec.onerror = (event) => { problem = event.error; };
+  rec.onend = () => {
+    if (recognition !== rec) return;
+    recognition = null;
+    clearTimeout(silenceTimer);
+    onFinish(target.value.trim(), problem);
+  };
+  recognition = rec;
+  try {
+    rec.start();
+  } catch {
+    recognition = null;
+    onFinish(target.value.trim(), "start-failed");
+  }
+}
+
+function canListen() {
+  return Boolean(Recognition) && call && !call.micBlocked;
+}
+
+function isCurrent(id) {
+  return call && call.id === id;
+}
+
+function callNote(text) {
+  $("call-note").hidden = !text;
+  $("call-note").textContent = text || "";
+}
+
+function setCallStage(stage, status) {
+  call.stage = stage;
+  const avatar = { speaking: "speaking", listening: "listening", thinking: "thinking", starting: "thinking", report: "idle" }[stage] || "idle";
+  $("call-avatar").dataset.state = avatar;
+  $("call-status").textContent = status;
+  $("call-state").textContent = {
+    role: "Waiting for your role", starting: "Connecting", speaking: "Manzil is speaking", listening: "Listening to you",
+    waiting: "Your turn", thinking: "Manzil is thinking", report: "Call ended",
+  }[stage] || "";
+  const answering = stage === "listening" || stage === "waiting";
+  const choosingRole = stage === "role";
+  $("call-mic").disabled = !(answering || choosingRole) || !canListen();
+  $("call-mic").classList.toggle("is-on", Boolean(recognition));
+  $("call-mic").querySelector("span").textContent = recognition ? "Stop listening" : choosingRole ? "Say the role" : "Answer by voice";
+  $("call-mic").querySelector("use").setAttribute("href", recognition ? "#i-mic-off" : "#i-mic");
+  $("call-send").hidden = choosingRole;
+  $("call-send").disabled = !answering;
+  $("call-end").querySelector("span").textContent = call.turns.length ? "End call" : "Cancel";
+  $("call-answer-input").disabled = !answering;
+  if (call.live) $("call-dialog").dataset.live = "";
+  else delete $("call-dialog").dataset.live;
+}
+
+function updateCallClock() {
+  if (!call || !call.startedAt) return;
+  const seconds = Math.floor((Date.now() - call.startedAt) / 1000);
+  $("call-time").textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+function openInterview(role = "") {
+  if (!profile.has_resume) { toast("Upload your resume first, so the interviewer can ask about it.", true); return; }
+  if (!online) { toast("Manzil AI isn't reachable right now. Please try again in a moment.", true); return; }
+  closeCall();
+  call = { id: ++callCount, stage: "role", role: "", total: 0, turns: [], question: "", startedAt: 0, clock: null,
+           live: false, micBlocked: false };
+  const id = call.id;
+
+  $("call-title").textContent = "AI HR interview";
+  $("call-sub").textContent = "Answer out loud, just like a real interview.";
+  $("call-role").textContent = "Not chosen yet";
+  $("call-progress").textContent = "Not started";
+  $("call-time").textContent = "0:00";
+  $("call-stage").hidden = false;
+  $("call-controls").hidden = false;
+  $("call-report").hidden = true;
+  $("call-report").replaceChildren();
+  $("call-answer").hidden = true;
+  $("call-answer-input").value = "";
+  $("call-role-form").hidden = false;
+  $("call-role-input").value = role;
+  const chips = $("call-role-chips");
+  chips.replaceChildren(...(profile.role_suggestions || []).slice(0, 4).map((name) =>
+    button("chip", name, () => chooseRole(name))));
+  const greeting = `Hi${firstName() ? ` ${firstName()}` : ""}! I'm Manzil, your interview coach. Before we start the call, which role are you applying for?`;
+  $("call-caption").textContent = greeting;
+  callNote(Recognition ? "" : "Voice answers need Chrome or Edge. You can type your answers here instead.");
+  setCallStage("role", "Manzil is speaking");
+  $("call-dialog").showModal();
+  if (role) {                         // "Practice again": the role is already known.
+    chooseRole(role);
+    return;
+  }
+  $("call-avatar").dataset.state = "speaking";
+  speak(greeting).then(() => {        // A role chip or typed role can be chosen while this plays.
+    if (!isCurrent(id) || call.stage !== "role") return;
+    if (canListen()) listenForRole();
+    else {
+      setCallStage("role", "Which role are you applying for?");
+      $("call-role-input").focus();
+    }
+  });
+}
+
+function listenForRole() {
+  const id = call.id;
+  listen($("call-role-input"), ROLE_SILENCE_MS, (text, problem) => {
+    if (!isCurrent(id) || call.stage !== "role") return;
+    if (problem === "not-allowed" || problem === "service-not-allowed") micBlocked();
+    setCallStage("role", "Which role are you applying for?");
+    if (text) chooseRole(text);
+  });
+  setCallStage("role", "Listening… say the role you're applying for");
+}
+
+function micBlocked() {
+  call.micBlocked = true;
+  callNote("Microphone access is blocked, so you can type instead. To talk, allow the microphone in your browser's address bar.");
+}
+
+async function chooseRole(text) {
+  const role = String(text || "").trim();
+  if (!call || call.stage !== "role" || role.length < 2) return;
+  const id = call.id;
+  stopListening();
+  stopSpeaking();
+  $("call-role-input").value = role;
+  setCallStage("starting", "Starting your interview…");
+  try {
+    const response = await fetch("/api/interview/start", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role }),
+    });
+    if (!response.ok) throw new Error(await readError(response));
+    const data = await response.json();
+    if (!isCurrent(id) || call.stage !== "starting") return;
+    call.role = data.role;
+    call.total = data.total;
+    call.startedAt = Date.now();
+    call.live = true;
+    call.clock = setInterval(updateCallClock, 1000);
+    $("call-title").textContent = `${data.role} interview`;
+    $("call-sub").textContent = "A mock HR round based on your resume.";
+    $("call-role").textContent = data.role;
+    $("call-role-form").hidden = true;
+    $("call-answer").hidden = false;
+    askQuestion(data.question, data.intro);
+  } catch (error) {
+    if (!isCurrent(id)) return;
+    setCallStage("role", "Which role are you applying for?");
+    callNote(friendlyError(error));
+  }
+}
+
+// Speaks `lead` (a greeting or a reaction to the last answer), then the question, then waits for the answer.
+async function askQuestion(question, lead = "") {
+  const id = call.id;
+  call.question = question;
+  $("call-progress").textContent = `${call.turns.length + 1} of ${call.total}`;
+  $("call-answer-input").value = "";
+  callNote(call.micBlocked ? "Microphone access is blocked, so you can type instead." : "");
+  $("call-caption").textContent = [lead, question].filter(Boolean).join(" ");
+  setCallStage("speaking", "Manzil is speaking");
+  await speak([lead, question].filter(Boolean).join(" "));
+  if (!isCurrent(id) || call.stage !== "speaking") return;
+  $("call-caption").textContent = question;
+  waitForAnswer();
+}
+
+function waitForAnswer() {
+  if (canListen()) startAnswerListening();
+  else {
+    setCallStage("waiting", "Your turn. Type your answer, then send it.");
+    $("call-answer-input").focus();
+  }
+}
+
+function startAnswerListening() {
+  const id = call.id;
+  listen($("call-answer-input"), ANSWER_SILENCE_MS, (text, problem) => {
+    if (!isCurrent(id) || call.stage !== "listening") return;
+    if (problem === "not-allowed" || problem === "service-not-allowed") micBlocked();
+    if (text) { submitAnswer(true); return; }
+    setCallStage("waiting", "I didn't hear anything yet");
+    callNote(call.micBlocked ? "Microphone access is blocked, so you can type instead."
+      : "Press “Answer by voice” when you're ready, or type your answer.");
+  });
+  setCallStage("listening", "Listening… answer when you're ready");
+}
+
+async function submitAnswer(byVoice = false) {
+  if (!call || (call.stage !== "listening" && call.stage !== "waiting")) return;
+  const id = call.id;
+  stopListening();
+  const answer = $("call-answer-input").value.trim();
+  if (!answer) {
+    setCallStage("waiting", "Your turn");
+    callNote("Say or type an answer first.");
+    return;
+  }
+  const words = answer.split(/\s+/).length;
+  if (REPEAT_REQUEST.test(answer) && words <= 10) {
+    $("call-answer-input").value = "";
+    askQuestion(call.question, "Of course.");
+    return;
+  }
+  if (byVoice && words <= 2 && !NOT_SURE.test(answer)) {
+    $("call-answer-input").value = "";
+    askQuestion(call.question, "Sorry, I didn't catch that clearly. Could you answer again?");
+    return;
+  }
+
+  call.turns.push({ question: call.question, answer: answer.slice(0, 4000) });
+  callNote("");
+  setCallStage("thinking", "Manzil is thinking…");
+  try {
+    const response = await fetch("/api/interview/answer", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ role: call.role, turns: call.turns }),
+    });
+    if (!response.ok) throw new Error(await readError(response));
+    const data = await response.json();
+    if (!isCurrent(id) || call.stage !== "thinking") return;    // They ended the call while waiting.
+    Object.assign(call.turns[call.turns.length - 1], { rating: data.rating, tip: data.tip });
+    if (data.done) {
+      const words = `${data.reaction} ${data.closing}`;
+      $("call-caption").textContent = words;
+      setCallStage("speaking", "Manzil is speaking");
+      await speak(words);
+      if (isCurrent(id) && call.stage === "speaking") showInterviewReport();
+      return;
+    }
+    askQuestion(data.question, data.reaction);
+  } catch (error) {
+    if (!isCurrent(id) || call.stage !== "thinking") return;
+    call.turns.pop();                     // Not answered yet, so they can send it again.
+    $("call-answer-input").value = answer;
+    setCallStage("waiting", "That didn't go through");
+    callNote(`${friendlyError(error)} Your answer is still here, so press “Send answer” to try again.`);
+  }
+}
+
+// The Mic button: start listening, or stop and leave the words in the box to edit.
+function toggleCallMic() {
+  if (!call) return;
+  if (recognition) {
+    stopListening();
+    setCallStage(call.stage === "role" ? "role" : "waiting", call.stage === "role" ? "Which role are you applying for?" : "Edit your answer if you like, then send it.");
+    return;
+  }
+  if (call.stage === "role") listenForRole();
+  else if (call.stage === "waiting" || call.stage === "listening") { callNote(""); startAnswerListening(); }
+}
+
+function endCall() {
+  if (!call) return;
+  if (call.turns.length && call.stage !== "report") showInterviewReport();
+  else if (call.stage === "report") closeCall();
+  else closeCall();
+}
+
+function closeCall() {
+  stopListening();
+  stopSpeaking();
+  if (call) clearInterval(call.clock);
+  call = null;
+  if ($("call-dialog").open) $("call-dialog").close();
+}
+
+async function showInterviewReport() {
+  const id = call.id;
+  stopListening();
+  stopSpeaking();
+  clearInterval(call.clock);
+  call.live = false;
+  setCallStage("report", "Call ended");
+  $("call-stage").hidden = true;
+  $("call-controls").hidden = true;
+  $("call-sub").textContent = "Your interview feedback";
+  const box = $("call-report");
+  box.hidden = false;
+  const loading = el("div", "report-loading");
+  loading.append(makeDots(), el("p", "", "Putting your feedback together…"));
+  box.replaceChildren(loading);
+  const turns = call.turns.map((turn) => ({ ...turn, question: turn.question.slice(0, 1000) }));
+  let data = null;
+  try {
+    const response = await fetch("/api/interview/report", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ role: call.role, turns }),
+    });
+    if (!response.ok) throw new Error(await readError(response));
+    data = await response.json();
+  } catch (error) {
+    data = { score: null, verdict: "Feedback unavailable", summary: friendlyError(error), strengths: [], improvements: [] };
+  }
+  if (isCurrent(id)) renderInterviewReport(data, turns);
+}
+
+function ratingClass(rating) {
+  return rating >= 4 ? "" : rating === 3 ? "mid" : "low";
+}
+
+function renderInterviewReport(data, turns) {
+  const box = $("call-report");
+  const head = el("div", "report-head");
+  const score = el("div", "report-score");
+  const value = data.score ?? 0;
+  score.style.setProperty("--value", value);
+  score.style.setProperty("--score-color", value >= 70 ? "var(--teal)" : value >= 45 ? "var(--orange)" : "var(--red)");
+  score.append(el("b", "", data.score === null ? "–" : `${data.score}%`));
+  const words = el("div");
+  words.append(el("h3", "", data.verdict), el("p", "", data.summary));
+  const meta = el("p", "muted small", `${turns.length} of ${call.total} questions answered · ${call.role} · ${$("call-time").textContent}`);
+  meta.style.marginTop = "8px";
+  words.append(meta);
+  head.append(score, words);
+
+  const cols = el("div", "report-cols");
+  [["What went well", data.strengths], ["What to work on", data.improvements]].forEach(([title, items]) => {
+    if (!items || !items.length) return;
+    const card = el("div", "report-box");
+    const list = el("ul");
+    items.forEach((item) => list.append(el("li", "", item)));
+    card.append(el("h4", "", title), list);
+    cols.append(card);
+  });
+
+  const questions = el("div", "report-qs");
+  turns.forEach((turn, index) => {
+    const item = el("div", "report-q");
+    const top = el("div", "report-q-top");
+    top.append(el("b", "", `${index + 1}. ${turn.question}`), el("span", `report-rating ${turn.rating ? ratingClass(turn.rating) : "mid"}`, turn.rating ? `${turn.rating}/5` : "Not rated"));
+    item.append(top, el("p", "", `You said: ${turn.answer}`));
+    if (turn.tip) item.append(el("p", "tip", `Tip: ${turn.tip}`));
+    questions.append(item);
+  });
+
+  const actions = el("div", "report-actions");
+  const role = call.role;
+  actions.append(
+    withIcon(button("secondary-btn", "Download transcript", () => downloadInterview(data, turns)), "download"),
+    button("secondary-btn", "Close", closeCall),
+    withIcon(button("primary-btn", "Practice again", () => openInterview(role)), "mic"),
+  );
+  box.replaceChildren(head, cols, el("h4", "report-subhead", "Question by question"), questions, actions);
+}
+
+function downloadInterview(data, turns) {
+  const lines = [`Mock interview: ${call.role}`, `Score: ${data.score === null ? "not scored" : `${data.score}%`} (${data.verdict})`, "", data.summary, ""];
+  if (data.strengths.length) lines.push("What went well:", ...data.strengths.map((s) => `- ${s}`), "");
+  if (data.improvements.length) lines.push("What to work on:", ...data.improvements.map((s) => `- ${s}`), "");
+  turns.forEach((turn, index) => {
+    lines.push(`Q${index + 1}: ${turn.question}`, `Your answer: ${turn.answer}`, `Rating: ${turn.rating ? `${turn.rating}/5` : "not rated"}`);
+    if (turn.tip) lines.push(`Tip: ${turn.tip}`);
+    lines.push("");
+  });
+  downloadText(lines.join("\n"), `interview ${call.role}`);
+}
+
 /* ---------- Privacy ---------- */
 
 function renderPrivacy() {
@@ -1566,6 +2001,7 @@ function resetDeleteConfirm() {
 }
 
 async function deleteMyData() {
+  closeCall();
   $("delete-yes").disabled = true;
   const response = await fetch("/api/delete-my-data", { method: "POST" }).catch(() => null);
   if (!response || !response.ok) {
@@ -1645,8 +2081,26 @@ function start() {
   $("new-chat").addEventListener("click", newChat);
   $("chat-upload").addEventListener("click", chooseFile);
   document.querySelectorAll(".suggestion").forEach((card) => card.addEventListener("click", () => {
-    ask(suggestionPrompt(card.dataset.suggestion));
+    if (card.dataset.suggestion === "interview") openInterview();
+    else ask(suggestionPrompt(card.dataset.suggestion));
   }));
+
+  // Interview Coach
+  $("call-role-form").addEventListener("submit", (e) => { e.preventDefault(); chooseRole($("call-role-input").value); });
+  $("call-role-input").addEventListener("input", () => {
+    if (recognition && call && call.stage === "role") { stopListening(); setCallStage("role", "Which role are you applying for?"); }
+  });
+  $("call-answer-input").addEventListener("input", () => {     // Typing takes over from the microphone.
+    if (recognition && call) { stopListening(); setCallStage("waiting", "Your turn. Send your answer when it's ready."); }
+  });
+  $("call-answer-input").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submitAnswer(); }
+  });
+  $("call-mic").addEventListener("click", toggleCallMic);
+  $("call-send").addEventListener("click", () => submitAnswer());
+  $("call-end").addEventListener("click", endCall);
+  $("call-close").addEventListener("click", closeCall);
+  $("call-dialog").addEventListener("cancel", (e) => { e.preventDefault(); closeCall(); });
 
   // Job description
   $("brief-close").addEventListener("click", closeJobBrief);

@@ -11,6 +11,7 @@ The AI model runs locally through [Ollama](https://ollama.com), so the agent nee
 - **Chat about your career:** answers stream in live and draw on your resume.
 - **Guided job search in the chat:** upload your resume, say what role you want and where, and get real openings from company and startup career pages, with a link to apply on the company's own site.
 - **Job Match:** paste any job post to compare it with your resume.
+- **Interview Coach:** a mock interview on a voice call. Manzil asks which role you're applying for, then interviews you like an HR round, with questions about your own resume. Answer out loud or by typing, and get a score with a tip for every answer at the end. Voice answers need Chrome or Edge, and nothing about the interview is saved.
 - **Application letters:** written from the parts of your resume that best fit the job. Edit and approve each one before it's saved.
 - **Pay and contacts:** shown when the job post publishes them. Anything not published is marked as such, never guessed.
 - **Private sessions:** each browser has its own resume and letters, and "Delete my data" removes them.
@@ -129,6 +130,7 @@ The same limits as above apply: it only works while your computer is on with bot
 | `step9_web_ui.py`, `web/` | The agent's web app |
 | `step5_langgraph.py` | The agent's graph, with memory and human approval |
 | `application_letter.py`, `resume_search.py`, `live_jobs.py`, `trained_models.py` | Letters, resume search, job search and the skills model |
+| `interview_coach.py` | The Interview Coach's questions, answer checks and report. The browser does the speaking and listening |
 
 The agent grew in steps, and these files are working lessons you can read and run. The web app doesn't use them:
 
