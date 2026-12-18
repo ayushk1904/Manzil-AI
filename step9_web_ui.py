@@ -29,6 +29,7 @@ from langgraph.types import Command
 from pydantic import BaseModel, Field
 
 import application_letter
+import interview_coach
 import job_brief
 import live_jobs
 from job_search import find_openings, read_jobs, verdict
@@ -574,6 +575,7 @@ def health():
     return {"ok": True, "message": ""}
 
 
+web.include_router(interview_coach.router)   # The mock interview. Its pages use the same sessions.
 web.mount("/", StaticFiles(directory=HERE / "web", html=True))  # Keep last: it matches every path.
 
 if __name__ == "__main__":
