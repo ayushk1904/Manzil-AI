@@ -34,3 +34,7 @@ chrome-check-profile/
 
 # Editor settings
 .vscode/
+
+# Interview questions found on the web, saved for a week per role
+interview_questions_cache.json
+interview_questions_cache.*.tmp

@@ -1553,18 +1553,22 @@ async function runHubSearch(topic) {
   }
 }
 
-/* ---------- Interview Coach: a voice call with an AI HR interviewer ---------- */
-// The browser speaks and listens with the Web Speech API. The server only writes questions and judges
-// answers, so no audio leaves this computer's browser.
+/* ---------- Interview Coach: a real-time voice call with an AI HR interviewer ---------- */
+// The browser speaks and listens with the Web Speech API, like a phone call: after each question it listens at
+// once, and sends the answer by itself when the user pauses. The server only chooses questions and judges answers.
 
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const CAN_SPEAK = "speechSynthesis" in window;
-const ROLE_SILENCE_MS = 2200;      // A role is a few words, so a short pause means they've finished.
-const ANSWER_SILENCE_MS = 5000;    // People pause to think during an answer.
+const ROLE_SILENCE_MS = 2000;      // A role is a few words, so a short pause means they've finished.
+const ANSWER_SILENCE_MS = 3500;    // A pause this long after speaking means the answer is over.
+const MAX_QUIET_RESTARTS = 6;      // The browser stops listening now and then. Restart it, but not forever.
+const BLOCKED = new Set(["not-allowed", "service-not-allowed"]);
+const MIC_TROUBLE = new Set(["network", "audio-capture", "language-not-supported"]);
 const REPEAT_REQUEST = /\b(repeat( the| that)?( question)?|say (that|it) again|come again|pardon|what was the question)\b/i;
 const NOT_SURE = /^(i\s*(do not|don't|dont)\s*know|not sure|no idea|i'?m not sure|i am not sure)/i;
+const OUT_OF_DATE = "Manzil AI was updated, so it needs a restart. Close Manzil AI's window and start it again.";
 
-let call = null;           // The call in progress: { id, stage, role, total, turns, question, ... }
+let call = null;           // The call in progress: { id, stage, role, slot, turns, question, ... }
 let callCount = 0;
 let recognition = null;
 let silenceTimer = null;
@@ -1616,7 +1620,8 @@ function stopListening() {
   if (active) active.abort();
 }
 
-// Writes what the user says into `target`, then calls onFinish(text, error) after they stop talking.
+// Writes what the user says into `target`. When they pause for `silenceMs` after speaking, or the browser stops
+// listening by itself, calls onFinish(text, { paused, problem, heard }).
 function listen(target, silenceMs, onFinish) {
   stopListening();
   const rec = new Recognition();
@@ -1625,30 +1630,33 @@ function listen(target, silenceMs, onFinish) {
   rec.continuous = true;
   const before = target.value.trim();
   let problem = "";
+  let paused = false;
+  let heard = false;
   rec.onresult = (event) => {
-    const heard = Array.from(event.results).map((r) => r[0].transcript.trim()).join(" ");
-    target.value = [before, heard].filter(Boolean).join(" ");
+    const words = Array.from(event.results).map((r) => r[0].transcript.trim()).join(" ");
+    target.value = [before, words].filter(Boolean).join(" ");
+    heard = heard || Boolean(words);
     clearTimeout(silenceTimer);
-    silenceTimer = setTimeout(() => rec.stop(), silenceMs);
+    silenceTimer = setTimeout(() => { paused = true; rec.stop(); }, silenceMs);
   };
   rec.onerror = (event) => { problem = event.error; };
   rec.onend = () => {
     if (recognition !== rec) return;
     recognition = null;
     clearTimeout(silenceTimer);
-    onFinish(target.value.trim(), problem);
+    onFinish(target.value.trim(), { paused, problem, heard });
   };
   recognition = rec;
   try {
     rec.start();
   } catch {
     recognition = null;
-    onFinish(target.value.trim(), "start-failed");
+    onFinish(target.value.trim(), { paused: false, problem: "start-failed", heard: false });
   }
 }
 
 function canListen() {
-  return Boolean(Recognition) && call && !call.micBlocked;
+  return Boolean(Recognition) && call && !call.micBlocked && !call.muted;
 }
 
 function isCurrent(id) {
@@ -1660,45 +1668,58 @@ function callNote(text) {
   $("call-note").textContent = text || "";
 }
 
+// An older copy of the server, started before the Interview Coach changed, answers 404, 405 or 422.
+async function interviewError(response) {
+  if ([404, 405, 422].includes(response.status)) return OUT_OF_DATE;
+  return readError(response);
+}
+
+async function postJson(url, body) {
+  const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!response.ok) throw new Error(await interviewError(response));
+  return response.json();
+}
+
 function setCallStage(stage, status) {
   call.stage = stage;
-  const avatar = { speaking: "speaking", listening: "listening", thinking: "thinking", starting: "thinking", report: "idle" }[stage] || "idle";
+  const avatar = { speaking: "speaking", listening: "listening", thinking: "thinking", starting: "thinking" }[stage] || "idle";
   $("call-avatar").dataset.state = avatar;
   $("call-status").textContent = status;
   $("call-state").textContent = {
     role: "Waiting for your role", starting: "Connecting", speaking: "Manzil is speaking", listening: "Listening to you",
-    waiting: "Your turn", thinking: "Manzil is thinking", report: "Call ended",
+    waiting: call.muted ? "You're muted" : "Your turn", thinking: "Manzil is thinking", report: "Call ended",
   }[stage] || "";
   const answering = stage === "listening" || stage === "waiting";
-  const choosingRole = stage === "role";
-  $("call-mic").disabled = !(answering || choosingRole) || !canListen();
-  $("call-mic").classList.toggle("is-on", Boolean(recognition));
-  $("call-mic").querySelector("span").textContent = recognition ? "Stop listening" : choosingRole ? "Say the role" : "Answer by voice";
-  $("call-mic").querySelector("use").setAttribute("href", recognition ? "#i-mic-off" : "#i-mic");
-  $("call-send").hidden = choosingRole;
+  const mic = $("call-mic");
+  mic.hidden = !Recognition || stage === "report";
+  mic.disabled = call.micBlocked;
+  mic.classList.toggle("is-off", Boolean(call.muted));
+  mic.querySelector("span").textContent = call.muted ? "Unmute" : "Mute";
+  mic.querySelector("use").setAttribute("href", call.muted ? "#i-mic-off" : "#i-mic");
+  $("call-send").hidden = stage === "role" || stage === "starting";
   $("call-send").disabled = !answering;
-  $("call-end").querySelector("span").textContent = call.turns.length ? "End call" : "Cancel";
+  $("call-end").querySelector("span").textContent = call.turns.length ? "End & get feedback" : "Cancel";
   $("call-answer-input").disabled = !answering;
   if (call.live) $("call-dialog").dataset.live = "";
   else delete $("call-dialog").dataset.live;
+  updateCamButton();
 }
 
 function updateCallClock() {
   if (!call || !call.startedAt) return;
-  const seconds = Math.floor((Date.now() - call.startedAt) / 1000);
-  $("call-time").textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  $("call-time").textContent = formatDuration((Date.now() - call.startedAt) / 1000);
 }
 
 function openInterview(role = "") {
   if (!profile.has_resume) { toast("Upload your resume first, so the interviewer can ask about it.", true); return; }
   if (!online) { toast("Manzil AI isn't reachable right now. Please try again in a moment.", true); return; }
   closeCall();
-  call = { id: ++callCount, stage: "role", role: "", total: 0, turns: [], question: "", startedAt: 0, clock: null,
-           live: false, micBlocked: false };
+  call = { id: ++callCount, stage: "role", role: "", slot: null, turns: [], question: "", startedAt: 0,
+           clock: null, live: false, micBlocked: false, muted: false, quietRestarts: 0, urls: [] };
   const id = call.id;
 
   $("call-title").textContent = "AI HR interview";
-  $("call-sub").textContent = "Answer out loud, just like a real interview.";
+  $("call-sub").textContent = "A real-time call. Just answer out loud, like a real interview.";
   $("call-role").textContent = "Not chosen yet";
   $("call-progress").textContent = "Not started";
   $("call-time").textContent = "0:00";
@@ -1718,6 +1739,7 @@ function openInterview(role = "") {
   callNote(Recognition ? "" : "Voice answers need Chrome or Edge. You can type your answers here instead.");
   setCallStage("role", "Manzil is speaking");
   $("call-dialog").showModal();
+  updatePastLink();
   if (role) {                         // "Practice again": the role is already known.
     chooseRole(role);
     return;
@@ -1735,11 +1757,14 @@ function openInterview(role = "") {
 
 function listenForRole() {
   const id = call.id;
-  listen($("call-role-input"), ROLE_SILENCE_MS, (text, problem) => {
+  listen($("call-role-input"), ROLE_SILENCE_MS, (text, { problem, heard }) => {
     if (!isCurrent(id) || call.stage !== "role") return;
-    if (problem === "not-allowed" || problem === "service-not-allowed") micBlocked();
+    if (BLOCKED.has(problem)) micBlocked();
+    if (text && (heard || !problem)) { chooseRole(text); return; }
+    if (!problem || problem === "no-speech" || problem === "aborted") {
+      if (++call.quietRestarts <= MAX_QUIET_RESTARTS && canListen()) { listenForRole(); return; }
+    }
     setCallStage("role", "Which role are you applying for?");
-    if (text) chooseRole(text);
   });
   setCallStage("role", "Listening… say the role you're applying for");
 }
@@ -1756,37 +1781,49 @@ async function chooseRole(text) {
   stopListening();
   stopSpeaking();
   $("call-role-input").value = role;
-  setCallStage("starting", "Starting your interview…");
-  try {
-    const response = await fetch("/api/interview/start", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role }),
-    });
-    if (!response.ok) throw new Error(await readError(response));
-    const data = await response.json();
+  $("call-past").hidden = true;
+  setCallStage("starting", `Finding real interview questions for ${role}…`);
+  // The first interview for a role searches the web, which takes a few seconds, so say so like a person would.
+  const filler = setTimeout(() => {
     if (!isCurrent(id) || call.stage !== "starting") return;
+    const words = "Great. Give me a few seconds while I pick real interview questions for this role.";
+    $("call-caption").textContent = words;
+    $("call-avatar").dataset.state = "speaking";
+    speak(words).then(() => { if (isCurrent(id) && call.stage === "starting") $("call-avatar").dataset.state = "thinking"; });
+  }, 1200);
+  try {
+    const data = await postJson("/api/interview/start", { role });
+    if (!data.slot || !data.slot.kind) throw new Error(OUT_OF_DATE);
+    if (!isCurrent(id) || call.stage !== "starting") return;
+    clearTimeout(filler);
+    stopSpeaking();
     call.role = data.role;
-    call.total = data.total;
+    call.slot = data.slot;
     call.startedAt = Date.now();
     call.live = true;
     call.clock = setInterval(updateCallClock, 1000);
     $("call-title").textContent = `${data.role} interview`;
-    $("call-sub").textContent = "A mock HR round based on your resume.";
+    $("call-sub").textContent = "Answer out loud and I'll reply when you pause. End the call whenever you're done to get your feedback.";
     $("call-role").textContent = data.role;
     $("call-role-form").hidden = true;
     $("call-answer").hidden = false;
+    if (cameraIsOn()) startRecording();
     askQuestion(data.question, data.intro);
   } catch (error) {
+    clearTimeout(filler);
     if (!isCurrent(id)) return;
+    stopSpeaking();
+    updatePastLink();
     setCallStage("role", "Which role are you applying for?");
     callNote(friendlyError(error));
   }
 }
 
-// Speaks `lead` (a greeting or a reaction to the last answer), then the question, then waits for the answer.
+// Speaks `lead` (a greeting or a reaction to the last answer), then the question, then listens straight away.
 async function askQuestion(question, lead = "") {
   const id = call.id;
   call.question = question;
-  $("call-progress").textContent = `${call.turns.length + 1} of ${call.total}`;
+  $("call-progress").textContent = `${call.turns.length + 1} · ${KIND_LABELS[call.slot.kind] || "Question"}`;
   $("call-answer-input").value = "";
   callNote(call.micBlocked ? "Microphone access is blocked, so you can type instead." : "");
   $("call-caption").textContent = [lead, question].filter(Boolean).join(" ");
@@ -1798,24 +1835,36 @@ async function askQuestion(question, lead = "") {
 }
 
 function waitForAnswer() {
+  call.quietRestarts = 0;
   if (canListen()) startAnswerListening();
   else {
-    setCallStage("waiting", "Your turn. Type your answer, then send it.");
-    $("call-answer-input").focus();
+    setCallStage("waiting", call.muted ? "You're muted. Unmute to answer out loud, or type and send." : "Your turn. Type your answer, then send it.");
+    if (!call.muted) $("call-answer-input").focus();
   }
 }
 
 function startAnswerListening() {
   const id = call.id;
-  listen($("call-answer-input"), ANSWER_SILENCE_MS, (text, problem) => {
+  listen($("call-answer-input"), ANSWER_SILENCE_MS, (text, { paused, problem, heard }) => {
     if (!isCurrent(id) || call.stage !== "listening") return;
-    if (problem === "not-allowed" || problem === "service-not-allowed") micBlocked();
-    if (text) { submitAnswer(true); return; }
-    setCallStage("waiting", "I didn't hear anything yet");
-    callNote(call.micBlocked ? "Microphone access is blocked, so you can type instead."
-      : "Press “Answer by voice” when you're ready, or type your answer.");
+    if (BLOCKED.has(problem)) {
+      micBlocked();
+      setCallStage("waiting", "Your turn. Type your answer, then send it.");
+      return;
+    }
+    // They spoke, then paused, or the browser stopped after they spoke: the answer is done.
+    if (text && (paused || heard)) { submitAnswer(true); return; }
+    if (MIC_TROUBLE.has(problem)) {
+      setCallStage("waiting", "I can't hear you right now");
+      callNote("Speech recognition stopped working, which can happen without internet in Chrome. Type your answer, or press Mute twice to try again.");
+      return;
+    }
+    // Silence so far: the browser stops listening now and then, so keep the line open, like a call.
+    if (++call.quietRestarts <= MAX_QUIET_RESTARTS) { startAnswerListening(); return; }
+    setCallStage("waiting", "Take your time");
+    callNote("I haven't heard anything for a while. Press Mute twice to start listening again, or type your answer.");
   });
-  setCallStage("listening", "Listening… answer when you're ready");
+  setCallStage("listening", "Listening… I'll reply when you pause");
 }
 
 async function submitAnswer(byVoice = false) {
@@ -1830,124 +1879,173 @@ async function submitAnswer(byVoice = false) {
   }
   const words = answer.split(/\s+/).length;
   if (REPEAT_REQUEST.test(answer) && words <= 10) {
-    $("call-answer-input").value = "";
     askQuestion(call.question, "Of course.");
     return;
   }
   if (byVoice && words <= 2 && !NOT_SURE.test(answer)) {
-    $("call-answer-input").value = "";
     askQuestion(call.question, "Sorry, I didn't catch that clearly. Could you answer again?");
     return;
   }
 
-  call.turns.push({ question: call.question, answer: answer.slice(0, 4000) });
+  call.turns.push({ question: call.question, answer: answer.slice(0, 4000), slot: call.slot });
   callNote("");
   setCallStage("thinking", "Manzil is thinking…");
   try {
-    const response = await fetch("/api/interview/answer", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ role: call.role, turns: call.turns }),
-    });
-    if (!response.ok) throw new Error(await readError(response));
-    const data = await response.json();
+    const data = await postJson("/api/interview/answer", { role: call.role, turns: call.turns.map(turnForServer) });
+    if (!data.next || !data.next.question) throw new Error(OUT_OF_DATE);
     if (!isCurrent(id) || call.stage !== "thinking") return;    // They ended the call while waiting.
-    Object.assign(call.turns[call.turns.length - 1], { rating: data.rating, tip: data.tip });
-    if (data.done) {
-      const words = `${data.reaction} ${data.closing}`;
-      $("call-caption").textContent = words;
-      setCallStage("speaking", "Manzil is speaking");
-      await speak(words);
-      if (isCurrent(id) && call.stage === "speaking") showInterviewReport();
-      return;
-    }
-    askQuestion(data.question, data.reaction);
+    Object.assign(call.turns[call.turns.length - 1], { rating: data.rating, tip: data.tip, better: data.better_answer });
+    // There's no set number of questions: the interview goes on, like a real one, until they end the call.
+    call.slot = data.next;
+    askQuestion(data.next.question, data.reaction);
   } catch (error) {
     if (!isCurrent(id) || call.stage !== "thinking") return;
     call.turns.pop();                     // Not answered yet, so they can send it again.
     $("call-answer-input").value = answer;
     setCallStage("waiting", "That didn't go through");
-    callNote(`${friendlyError(error)} Your answer is still here, so press “Send answer” to try again.`);
+    callNote(`${friendlyError(error)} Your answer is still here, so press “Send now” to try again.`);
   }
 }
 
-// The Mic button: start listening, or stop and leave the words in the box to edit.
-function toggleCallMic() {
-  if (!call) return;
-  if (recognition) {
+function turnForServer(turn) {
+  const slot = turn.slot || {};
+  return { question: turn.question.slice(0, 1000), answer: turn.answer, kind: slot.kind || "technical",
+           hint: (slot.hint || "").slice(0, 600), source: (slot.source || "").slice(0, 80), url: (slot.url || "").slice(0, 500),
+           rating: turn.rating ?? null, tip: (turn.tip || "").slice(0, 1000) };
+}
+
+const KIND_LABELS = { intro: "Introduction", project: "Resume", technical: "Technical", dsa: "DSA", sql: "SQL",
+                      scenario: "Scenario", behavioural: "Behavioural", hr: "HR", follow_up: "Follow-up" };
+const MODEL_ANSWER_KINDS = new Set(["technical", "dsa", "sql", "scenario"]);
+
+// Mute works like on a call: while muted nothing is heard, and unmuting starts listening again.
+function toggleMute() {
+  if (!call || call.micBlocked) return;
+  call.muted = !call.muted;
+  if (call.muted) {
     stopListening();
-    setCallStage(call.stage === "role" ? "role" : "waiting", call.stage === "role" ? "Which role are you applying for?" : "Edit your answer if you like, then send it.");
+    if (call.stage === "listening") setCallStage("waiting", "You're muted. Unmute to answer out loud, or type and send.");
+    else setCallStage(call.stage, $("call-status").textContent);
     return;
   }
-  if (call.stage === "role") listenForRole();
-  else if (call.stage === "waiting" || call.stage === "listening") { callNote(""); startAnswerListening(); }
+  callNote("");
+  call.quietRestarts = 0;
+  if (call.stage === "waiting") startAnswerListening();
+  else if (call.stage === "role") listenForRole();
+  else setCallStage(call.stage, $("call-status").textContent);
 }
 
 function endCall() {
   if (!call) return;
-  if (call.turns.length && call.stage !== "report") showInterviewReport();
-  else if (call.stage === "report") closeCall();
+  if (call.stage === "report") closeCall();
+  else if (call.turns.length) finishInterview();
   else closeCall();
 }
 
 function closeCall() {
   stopListening();
   stopSpeaking();
-  if (call) clearInterval(call.clock);
+  stopRecording();
+  releaseCamera();
+  if (call) {
+    clearInterval(call.clock);
+    (call.urls || []).forEach((url) => URL.revokeObjectURL(url));
+  }
   call = null;
   if ($("call-dialog").open) $("call-dialog").close();
 }
 
-async function showInterviewReport() {
+/* ---------- Interview Coach: the results, saved with the video ---------- */
+
+function showReportShell(subtitle) {
+  $("call-stage").hidden = true;
+  $("call-controls").hidden = true;
+  $("call-sub").textContent = subtitle;
+  const box = $("call-report");
+  box.hidden = false;
+  box.scrollTop = 0;
+  return box;
+}
+
+// The interview is over: get the feedback, then save it together with the video on this device.
+async function finishInterview() {
   const id = call.id;
   stopListening();
   stopSpeaking();
   clearInterval(call.clock);
   call.live = false;
   setCallStage("report", "Call ended");
-  $("call-stage").hidden = true;
-  $("call-controls").hidden = true;
-  $("call-sub").textContent = "Your interview feedback";
-  const box = $("call-report");
-  box.hidden = false;
+  const box = showReportShell("Your interview results");
   const loading = el("div", "report-loading");
   loading.append(makeDots(), el("p", "", "Putting your feedback together…"));
   box.replaceChildren(loading);
-  const turns = call.turns.map((turn) => ({ ...turn, question: turn.question.slice(0, 1000) }));
-  let data = null;
+
+  const { role, turns, startedAt } = call;
+  const seconds = startedAt ? Math.round((Date.now() - startedAt) / 1000) : 0;
+  const recording = stopRecording().then((blob) => { releaseCamera(); return blob; });
+  let report;
   try {
-    const response = await fetch("/api/interview/report", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ role: call.role, turns }),
-    });
-    if (!response.ok) throw new Error(await readError(response));
-    data = await response.json();
+    report = await postJson("/api/interview/report", { role, turns: turns.map(turnForServer) });
   } catch (error) {
-    data = { score: null, verdict: "Feedback unavailable", summary: friendlyError(error), strengths: [], improvements: [] };
+    report = { score: null, verdict: "Feedback unavailable", summary: friendlyError(error), strengths: [], improvements: [] };
   }
-  if (isCurrent(id)) renderInterviewReport(data, turns);
+  const blob = await recording;
+  const record = { id: `${Date.now()}`, role, date: Date.now(), seconds, total: turns.length, report, turns, video: blob,
+                   mime: blob ? blob.type : "" };
+  record.saved = await saveInterview(record).then(() => true, () => false);
+  if (isCurrent(id)) renderResults(record, { live: true });
+  else if (!record.saved && blob) toast("Your interview video couldn't be saved in this browser.", true);
 }
 
 function ratingClass(rating) {
   return rating >= 4 ? "" : rating === 3 ? "mid" : "low";
 }
 
-function renderInterviewReport(data, turns) {
-  const box = $("call-report");
+function hasScore(report) {
+  return report && report.score !== null && report.score !== undefined;
+}
+
+// One interview's results with its video. `live` is the end of a call; otherwise it's a past interview.
+function renderResults(record, { live }) {
+  const { report, turns } = record;
+  const box = showReportShell(live ? "Your interview results" : "A past interview, saved on this device");
   const head = el("div", "report-head");
   const score = el("div", "report-score");
-  const value = data.score ?? 0;
+  const value = report.score ?? 0;
   score.style.setProperty("--value", value);
   score.style.setProperty("--score-color", value >= 70 ? "var(--teal)" : value >= 45 ? "var(--orange)" : "var(--red)");
-  score.append(el("b", "", data.score === null ? "–" : `${data.score}%`));
+  score.append(el("b", "", hasScore(report) ? `${report.score}%` : "–"));
   const words = el("div");
-  words.append(el("h3", "", data.verdict), el("p", "", data.summary));
-  const meta = el("p", "muted small", `${turns.length} of ${call.total} questions answered · ${call.role} · ${$("call-time").textContent}`);
-  meta.style.marginTop = "8px";
-  words.append(meta);
+  const when = new Date(record.date).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  words.append(el("h3", "", report.verdict), el("p", "", report.summary),
+    el("p", "muted small report-meta", `${record.role} · ${turns.length} ${turns.length === 1 ? "question" : "questions"} · ${formatDuration(record.seconds)} · ${when}`));
   head.append(score, words);
 
+  let recorded = null;
+  if (record.video) {
+    recorded = el("div", "report-video");
+    const row = el("div", "video-actions");
+    row.append(withIcon(button("secondary-btn", "Save video to my computer", () => downloadVideo(record)), "download"));
+    const note = el("p", "muted small", record.saved === false
+      ? "This browser couldn't keep the video, so save it to your computer before you close this."
+      : "Saved with these results in Past interviews, in this browser on your device. It's never uploaded.");
+    recorded.append(el("h4", "report-subhead", "Your interview video"), videoPlayer(record), row, note);
+  }
+
+  // How each kind of question went: resume, technical, DSA, HR and so on.
+  let kinds = null;
+  if (report.by_kind && report.by_kind.length > 1) {
+    kinds = el("div", "report-kinds");
+    report.by_kind.forEach((part) => {
+      const chip = el("div", `report-kind-score ${part.score === null ? "mid" : ratingClass(Math.round(part.score / 20))}`);
+      chip.append(el("b", "", part.score === null ? "–" : `${part.score}%`),
+        el("span", "", `${part.label} · ${part.answered}`));
+      kinds.append(chip);
+    });
+  }
+
   const cols = el("div", "report-cols");
-  [["What went well", data.strengths], ["What to work on", data.improvements]].forEach(([title, items]) => {
+  [["What went well", report.strengths], ["What to work on", report.improvements]].forEach(([title, items]) => {
     if (!items || !items.length) return;
     const card = el("div", "report-box");
     const list = el("ul");
@@ -1958,34 +2056,383 @@ function renderInterviewReport(data, turns) {
 
   const questions = el("div", "report-qs");
   turns.forEach((turn, index) => {
+    const slot = turn.slot || {};
     const item = el("div", "report-q");
     const top = el("div", "report-q-top");
     top.append(el("b", "", `${index + 1}. ${turn.question}`), el("span", `report-rating ${turn.rating ? ratingClass(turn.rating) : "mid"}`, turn.rating ? `${turn.rating}/5` : "Not rated"));
-    item.append(top, el("p", "", `You said: ${turn.answer}`));
+    item.append(top);
+    const origin = el("p", "report-source");
+    if (KIND_LABELS[slot.kind]) origin.append(el("span", "report-kind", KIND_LABELS[slot.kind]));
+    if (slot.url) origin.append("Asked in real interviews · from ", outsideLink(slot.source, slot.url));
+    else if (slot.source) origin.append(slot.source);
+    if (origin.textContent) item.append(origin);
+    item.append(el("p", "", `You said: ${turn.answer}`));
     if (turn.tip) item.append(el("p", "tip", `Tip: ${turn.tip}`));
+    if (turn.better) item.append(el("p", "better", `${MODEL_ANSWER_KINDS.has(slot.kind) ? "A model answer" : "A stronger answer could be"}: ${turn.better}`));
+    if (slot.hint) item.append(el("p", "report-hint", `What interviewers look for, from ${slot.source}: ${slot.hint}`));
     questions.append(item);
   });
 
   const actions = el("div", "report-actions");
-  const role = call.role;
-  actions.append(
-    withIcon(button("secondary-btn", "Download transcript", () => downloadInterview(data, turns)), "download"),
-    button("secondary-btn", "Close", closeCall),
-    withIcon(button("primary-btn", "Practice again", () => openInterview(role)), "mic"),
-  );
-  box.replaceChildren(head, cols, el("h4", "report-subhead", "Question by question"), questions, actions);
+  const results = withIcon(button("secondary-btn", "Download results", () => downloadResults(record)), "download");
+  if (live) {
+    actions.append(results, button("secondary-btn", "Past interviews", showPastInterviews), button("secondary-btn", "Close", closeCall),
+      withIcon(button("primary-btn", "Practice again", () => openInterview(record.role)), "mic"));
+  } else {
+    actions.append(button("secondary-btn", "Back", showPastInterviews), results,
+      withIcon(button("danger-btn", "Delete", async () => {
+        await deleteInterview(record.id).catch(() => {});
+        showPastInterviews();
+      }), "trash"));
+  }
+  box.replaceChildren(...[head, kinds, recorded, cols, turns.length ? el("h4", "report-subhead", "Question by question") : null, questions, actions].filter(Boolean));
 }
 
-function downloadInterview(data, turns) {
-  const lines = [`Mock interview: ${call.role}`, `Score: ${data.score === null ? "not scored" : `${data.score}%`} (${data.verdict})`, "", data.summary, ""];
-  if (data.strengths.length) lines.push("What went well:", ...data.strengths.map((s) => `- ${s}`), "");
-  if (data.improvements.length) lines.push("What to work on:", ...data.improvements.map((s) => `- ${s}`), "");
-  turns.forEach((turn, index) => {
-    lines.push(`Q${index + 1}: ${turn.question}`, `Your answer: ${turn.answer}`, `Rating: ${turn.rating ? `${turn.rating}/5` : "not rated"}`);
+function downloadResults(record) {
+  const { report } = record;
+  const lines = [`Mock interview: ${record.role}`, new Date(record.date).toLocaleString(),
+    `Score: ${hasScore(report) ? `${report.score}%` : "not scored"} (${report.verdict})`, "", report.summary, ""];
+  if (report.strengths && report.strengths.length) lines.push("What went well:", ...report.strengths.map((s) => `- ${s}`), "");
+  if (report.improvements && report.improvements.length) lines.push("What to work on:", ...report.improvements.map((s) => `- ${s}`), "");
+  record.turns.forEach((turn, index) => {
+    const slot = turn.slot || {};
+    lines.push(`Q${index + 1}${KIND_LABELS[slot.kind] ? ` (${KIND_LABELS[slot.kind]})` : ""}: ${turn.question}`);
+    if (slot.source) lines.push(`Source: ${slot.source}${slot.url ? ` (${slot.url})` : ""}`);
+    lines.push(`Your answer: ${turn.answer}`, `Rating: ${turn.rating ? `${turn.rating}/5` : "not rated"}`);
     if (turn.tip) lines.push(`Tip: ${turn.tip}`);
+    if (turn.better) lines.push(`${MODEL_ANSWER_KINDS.has(slot.kind) ? "Model answer" : "A stronger answer"}: ${turn.better}`);
     lines.push("");
   });
-  downloadText(lines.join("\n"), `interview ${call.role}`);
+  downloadText(lines.join("\n"), `interview results ${record.role} ${new Date(record.date).toISOString().slice(0, 10)}`);
+}
+
+async function updatePastLink() {
+  const link = $("call-past");
+  const past = await savedInterviews();
+  if (!call || call.stage !== "role") return;
+  link.hidden = !past.length;
+  link.textContent = `Past interviews (${past.length}): see your results and videos`;
+}
+
+// Every saved interview, newest first. Opening one shows its results and video.
+async function showPastInterviews() {
+  if (!call) return;
+  stopListening();
+  stopSpeaking();
+  const fromRoleScreen = call.stage === "role";
+  const box = showReportShell("Your results and videos, saved in this browser on your device. Nothing is uploaded.");
+  const past = await savedInterviews();
+  const list = el("div", "past-list");
+  if (!past.length) list.append(el("p", "muted", "No interviews yet. Finish one, and its results and video are saved here."));
+  past.forEach((record) => {
+    const card = el("div", "past-card");
+    const info = el("div", "past-info");
+    info.append(el("b", "", `${record.role} interview`),
+      el("span", "muted small", [new Date(record.date).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }),
+        formatDuration(record.seconds), record.report ? record.report.verdict : ""].filter(Boolean).join(" · ")));
+    const tags = el("div", "past-tags");
+    tags.append(el("span", "past-tag", record.video ? "Video" : "No video"), el("span", "past-tag", `${(record.turns || []).length} answers`));
+    info.append(tags);
+    card.append(el("span", "past-score", hasScore(record.report) ? `${record.report.score}%` : "–"), info,
+      withIcon(button("secondary-btn", "Open", () => renderResults(record, { live: false })), "eye"));
+    list.append(card);
+  });
+  const actions = el("div", "report-actions");
+  actions.append(button("secondary-btn", fromRoleScreen ? "Back" : "Close", fromRoleScreen ? hidePastInterviews : closeCall));
+  box.replaceChildren(el("h4", "report-subhead", "Past interviews"), list, actions);
+}
+
+function hidePastInterviews() {
+  if (!call) return;
+  $("call-report").hidden = true;
+  $("call-report").replaceChildren();
+  $("call-stage").hidden = false;
+  $("call-controls").hidden = false;
+  $("call-sub").textContent = "A real-time call. Just answer out loud, like a real interview.";
+  setCallStage("role", "Which role are you applying for?");
+  updatePastLink();
+  $("call-role-input").focus();
+}
+
+/* ---------- Interview Coach: camera and recording ---------- */
+// The recording is drawn on a canvas, so it shows each question as a caption under the user's video, with the
+// microphone's sound. It's saved with the results in this browser's storage (IndexedDB) and never uploaded.
+
+const CAN_RECORD = Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder
+  && window.indexedDB && HTMLCanvasElement.prototype.captureStream);
+const VIDEO_SIZE = { width: 1280, height: 720 };
+const VIDEO_TYPES = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"];
+const cam = { stream: null, recorder: null, chunks: [], canvas: null, timer: null, mime: "" };
+
+function cameraIsOn() {
+  return Boolean(cam.stream && cam.stream.getVideoTracks().some((track) => track.readyState === "live"));
+}
+
+function updateCamButton() {
+  const camButton = $("call-cam");
+  camButton.hidden = !CAN_RECORD || !call || call.stage === "report";
+  if (!call) return;
+  const on = cameraIsOn();
+  camButton.classList.toggle("is-on", on);
+  camButton.querySelector("span").textContent = on ? "Camera off" : "Camera on";
+  camButton.querySelector("use").setAttribute("href", on ? "#i-video-off" : "#i-video");
+}
+
+async function toggleCamera() {
+  if (!call) return;
+  if (cameraIsOn()) cameraOff();
+  else await cameraOn();
+  updateCamButton();
+}
+
+async function cameraOn() {
+  const id = call.id;
+  try {
+    const needsSound = !cam.stream || !cam.stream.getAudioTracks().length;
+    const media = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: VIDEO_SIZE.width }, height: { ideal: VIDEO_SIZE.height }, facingMode: "user" },
+      audio: needsSound ? { echoCancellation: true, noiseSuppression: true } : false,
+    });
+    if (!isCurrent(id)) { media.getTracks().forEach((track) => track.stop()); return; }
+    if (!cam.stream) cam.stream = new MediaStream();
+    media.getTracks().forEach((track) => cam.stream.addTrack(track));
+    $("call-video").srcObject = cam.stream;
+    $("call-self").hidden = false;
+    callNote("");
+    if (call.live) startRecording();
+  } catch (error) {
+    if (!isCurrent(id)) return;
+    callNote(error.name === "NotAllowedError"
+      ? "Camera access is blocked. Allow the camera in your browser's address bar to record your interview."
+      : "I couldn't start your camera. Check that no other app is using it.");
+  }
+}
+
+// The sound keeps recording, and the video shows a "camera off" picture until it's back on.
+function cameraOff() {
+  if (!cam.stream) return;
+  cam.stream.getVideoTracks().forEach((track) => { track.stop(); cam.stream.removeTrack(track); });
+  $("call-self").hidden = true;
+}
+
+function releaseCamera() {
+  if (cam.stream) cam.stream.getTracks().forEach((track) => track.stop());
+  cam.stream = null;
+  $("call-video").srcObject = null;
+  $("call-self").hidden = true;
+}
+
+function wrapLines(ctx, text, width, maxLines) {
+  const lines = [];
+  let line = "";
+  for (const word of String(text || "").split(/\s+/).filter(Boolean)) {
+    const next = line ? `${line} ${word}` : word;
+    if (ctx.measureText(next).width > width && line) {
+      lines.push(line);
+      line = word;
+    } else line = next;
+  }
+  if (line) lines.push(line);
+  if (lines.length > maxLines) {
+    lines.length = maxLines;
+    lines[maxLines - 1] += "…";
+  }
+  return lines;
+}
+
+function drawFrame(ctx) {
+  const { width: W, height: H } = VIDEO_SIZE;
+  const video = $("call-video");
+  ctx.fillStyle = "#0e1a2c";
+  ctx.fillRect(0, 0, W, H);
+  if (cameraIsOn() && video.readyState >= 2 && video.videoWidth) {
+    // Fill the frame, cropping the edges like a video call does.
+    const scale = Math.max(W / video.videoWidth, H / video.videoHeight);
+    const w = video.videoWidth * scale;
+    const h = video.videoHeight * scale;
+    ctx.drawImage(video, (W - w) / 2, (H - h) / 2, w, h);
+  } else {
+    ctx.fillStyle = "#13223a";
+    ctx.beginPath();
+    ctx.arc(W / 2, H / 2 - 40, 70, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#95a3b6";
+    ctx.font = "500 26px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("Camera off", W / 2, H / 2 + 80);
+    ctx.textAlign = "left";
+  }
+
+  // The top: what this is, and the time.
+  ctx.fillStyle = "rgba(7, 16, 29, 0.6)";
+  ctx.fillRect(0, 0, W, 56);
+  ctx.fillStyle = "#e5554f";
+  ctx.beginPath();
+  ctx.arc(30, 28, 8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "600 22px system-ui, sans-serif";
+  ctx.fillText(`Manzil AI mock interview · ${call ? call.role : ""}`, 50, 36);
+  ctx.textAlign = "right";
+  ctx.fillText($("call-time").textContent, W - 24, 36);
+  ctx.textAlign = "left";
+
+  // The bottom: what the interviewer is saying, or the question being answered.
+  const said = $("call-caption").textContent;
+  if (said) {
+    ctx.font = "500 26px system-ui, sans-serif";
+    const lines = wrapLines(ctx, said, W - 96, 3);
+    const boxHeight = 34 + lines.length * 36;
+    ctx.fillStyle = "rgba(7, 16, 29, 0.72)";
+    ctx.fillRect(0, H - boxHeight, W, boxHeight);
+    ctx.fillStyle = "#3fc6ba";
+    ctx.font = "600 18px system-ui, sans-serif";
+    ctx.fillText("INTERVIEWER", 48, H - boxHeight + 26);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "500 26px system-ui, sans-serif";
+    lines.forEach((text, index) => ctx.fillText(text, 48, H - boxHeight + 62 + index * 36));
+  }
+}
+
+function startRecording() {
+  if (!CAN_RECORD || cam.recorder || !cam.stream) return;
+  if (!cam.canvas) cam.canvas = Object.assign(document.createElement("canvas"), VIDEO_SIZE);
+  const ctx = cam.canvas.getContext("2d");
+  drawFrame(ctx);
+  cam.timer = setInterval(() => drawFrame(ctx), 1000 / 25);
+  const tracks = [...cam.canvas.captureStream(25).getVideoTracks(), ...cam.stream.getAudioTracks()];
+  cam.mime = VIDEO_TYPES.find((type) => MediaRecorder.isTypeSupported(type)) || "";
+  try {
+    cam.recorder = new MediaRecorder(new MediaStream(tracks), { ...(cam.mime ? { mimeType: cam.mime } : {}), videoBitsPerSecond: 1500000 });
+  } catch {
+    clearInterval(cam.timer);
+    callNote("This browser can't record video, but the interview can carry on.");
+    return;
+  }
+  cam.chunks = [];
+  cam.recorder.ondataavailable = (event) => { if (event.data.size) cam.chunks.push(event.data); };
+  cam.recorder.start(1000);
+  $("call-rec").hidden = false;
+}
+
+// Resolves with the recording, or null if nothing was recorded.
+function stopRecording() {
+  clearInterval(cam.timer);
+  $("call-rec").hidden = true;
+  const recorder = cam.recorder;
+  cam.recorder = null;
+  if (!recorder) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    recorder.onstop = () => resolve(cam.chunks.length ? new Blob(cam.chunks, { type: recorder.mimeType || cam.mime || "video/webm" }) : null);
+    if (recorder.state === "inactive") recorder.onstop();
+    else recorder.stop();
+  });
+}
+
+/* ---------- Interview Coach: saving on this device ---------- */
+// Each finished interview is one record in IndexedDB: its results, every answer with feedback, and the video.
+// Version 1 kept only videos, in a store named "videos". Those move into "interviews" when the database opens.
+
+const INTERVIEW_DB = "manzil-interviews";
+
+function interviewStore(mode) {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open(INTERVIEW_DB, 2);
+    open.onupgradeneeded = () => {
+      const db = open.result;
+      const store = db.objectStoreNames.contains("interviews")
+        ? open.transaction.objectStore("interviews") : db.createObjectStore("interviews", { keyPath: "id" });
+      if (!db.objectStoreNames.contains("videos")) return;
+      open.transaction.objectStore("videos").openCursor().onsuccess = (event) => {
+        const cursor = event.target.result;
+        if (!cursor) { db.deleteObjectStore("videos"); return; }
+        const old = cursor.value;
+        store.put({ id: old.id, role: old.role, date: old.date, seconds: old.seconds, total: 0, turns: [], mime: old.mime,
+                    video: old.blob, report: { score: old.score ?? null, verdict: old.verdict || "Recorded interview",
+                    summary: "Only the video was saved for this interview.", strengths: [], improvements: [] } });
+        cursor.continue();
+      };
+    };
+    open.onsuccess = () => {
+      const transaction = open.result.transaction("interviews", mode);
+      transaction.oncomplete = () => open.result.close();
+      resolve(transaction.objectStore("interviews"));
+    };
+    open.onerror = () => reject(open.error);
+  });
+}
+
+function storeRequest(request) {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function saveInterview(record) {
+  if (!window.indexedDB) throw new Error("No storage");
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});  // Ask not to clear it.
+  const { saved, ...kept } = record;
+  return storeRequest((await interviewStore("readwrite")).put(kept));
+}
+
+async function savedInterviews() {
+  if (!window.indexedDB) return [];
+  try {
+    return (await storeRequest((await interviewStore("readonly")).getAll())).sort((a, b) => b.date - a.date);
+  } catch {
+    return [];
+  }
+}
+
+async function deleteInterview(id) {
+  return storeRequest((await interviewStore("readwrite")).delete(id));
+}
+
+async function deleteAllInterviews() {
+  if (!window.indexedDB) return;
+  try {
+    await storeRequest((await interviewStore("readwrite")).clear());
+  } catch { /* Nothing was saved. */ }
+}
+
+function formatDuration(seconds) {
+  const whole = Math.max(0, Math.round(seconds || 0));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}
+
+function downloadVideo(record) {
+  const day = new Date(record.date).toISOString().slice(0, 10);
+  const extension = /mp4/.test(record.mime) ? "mp4" : "webm";
+  const link = el("a");
+  link.href = URL.createObjectURL(record.video);
+  link.download = `manzil-interview-${record.role.replace(/[^\w]+/g, "-").toLowerCase()}-${day}.${extension}`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+}
+
+// A player for an interview's video. The object URL is freed when the call closes.
+function videoPlayer(record) {
+  const player = el("video", "report-player");
+  player.controls = true;
+  player.preload = "metadata";
+  player.playsInline = true;
+  player.src = URL.createObjectURL(record.video);
+  if (call) call.urls.push(player.src);
+  // Chrome's recordings don't store their length, so the seek bar is wrong until the browser reads to the end.
+  // Jumping far ahead once makes it find the length, then it goes back to the start.
+  player.addEventListener("loadedmetadata", () => {
+    if (player.duration !== Infinity && !Number.isNaN(player.duration)) return;
+    player.addEventListener("durationchange", function rewind() {
+      if (player.duration === Infinity) return;
+      player.removeEventListener("durationchange", rewind);
+      player.currentTime = 0;
+    });
+    player.currentTime = 1e101;
+  }, { once: true });
+  return player;
 }
 
 /* ---------- Privacy ---------- */
@@ -1993,6 +2440,7 @@ function downloadInterview(data, turns) {
 function renderPrivacy() {
   $("keep-resume").textContent = profile.has_resume ? resumeLabel() : "None";
   $("keep-letters").textContent = String(serverLetters.length + localLetters().length);
+  savedInterviews().then((past) => { $("keep-videos").textContent = past.length ? `${past.length} on this device` : "0"; });
 }
 
 function resetDeleteConfirm() {
@@ -2002,6 +2450,7 @@ function resetDeleteConfirm() {
 
 async function deleteMyData() {
   closeCall();
+  await deleteAllInterviews();
   $("delete-yes").disabled = true;
   const response = await fetch("/api/delete-my-data", { method: "POST" }).catch(() => null);
   if (!response || !response.ok) {
@@ -2090,17 +2539,20 @@ function start() {
   $("call-role-input").addEventListener("input", () => {
     if (recognition && call && call.stage === "role") { stopListening(); setCallStage("role", "Which role are you applying for?"); }
   });
-  $("call-answer-input").addEventListener("input", () => {     // Typing takes over from the microphone.
-    if (recognition && call) { stopListening(); setCallStage("waiting", "Your turn. Send your answer when it's ready."); }
+  $("call-answer-input").addEventListener("input", (e) => {     // Typing takes over from the microphone.
+    if (recognition && call && e.isTrusted) { stopListening(); setCallStage("waiting", "Typing… press “Send now” when you're done."); }
   });
   $("call-answer-input").addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submitAnswer(); }
   });
-  $("call-mic").addEventListener("click", toggleCallMic);
+  $("call-mic").addEventListener("click", toggleMute);
   $("call-send").addEventListener("click", () => submitAnswer());
   $("call-end").addEventListener("click", endCall);
-  $("call-close").addEventListener("click", closeCall);
-  $("call-dialog").addEventListener("cancel", (e) => { e.preventDefault(); closeCall(); });
+  $("call-cam").addEventListener("click", toggleCamera);
+  $("call-past").addEventListener("click", showPastInterviews);
+  // Closing mid-interview ends the call properly, so the answers and any recording aren't lost.
+  $("call-close").addEventListener("click", endCall);
+  $("call-dialog").addEventListener("cancel", (e) => { e.preventDefault(); endCall(); });
 
   // Job description
   $("brief-close").addEventListener("click", closeJobBrief);
