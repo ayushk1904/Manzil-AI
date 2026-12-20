@@ -12,10 +12,10 @@ The AI model runs locally through [Ollama](https://ollama.com), so the agent nee
 - **Guided job search in the chat:** upload your resume, say what role you want and where, and get real openings from company and startup career pages, with a link to apply on the company's own site.
 - **Job Match:** paste any job post to compare it with your resume.
 - **Interview Coach:** a mock interview on a real-time voice call. Manzil asks which role you're applying for, then interviews you like a real round, for as long as you like: questions on your resume, technical questions, DSA problems (or SQL problems for data roles), work scenarios, behavioural and HR questions, with a follow-up when an answer is vague. The technical, behavioural and HR questions are real ones, read from interview-prep and hiring sites such as Indeed, Glassdoor and Naukri. Just answer out loud: Manzil replies when you pause. End the call whenever you're done to get a score for each kind of question, and a tip and a stronger answer for every question. Voice answers need Chrome or Edge.
-- **Interview videos:** turn the camera on during an interview to record it, with each question shown as a caption. Watch it after the call, or save it as a file. Videos are kept only in your browser on your own device and are never uploaded.
+- **Interview videos and past interviews:** turn the camera on during an interview to record it, with each question shown as a caption. When the call ends, the interview is saved with its results and video under **Past interviews**, where you can watch it again, download the results, save the video as a file, or delete it. Everything stays in your browser on your own device and is never uploaded.
 - **Application letters:** written from the parts of your resume that best fit the job. Edit and approve each one before it's saved.
 - **Pay and contacts:** shown when the job post publishes them. Anything not published is marked as such, never guessed.
-- **Private sessions:** each browser has its own resume and letters, and "Delete my data" removes them.
+- **Private sessions:** each browser has its own resume, letters and past interviews, and "Delete my data" removes them all.
 
 **The Resource Hub**
 
@@ -56,12 +56,61 @@ The first Job Match check downloads a small model of about 270 MB.
 
 The `CAREERPILOT_` names and the session cookie keep the agent's original name so that nothing about it had to change. Users never see them.
 
+## The Interview Coach
+
+Upload your resume, then choose **Practice interview** in the chat. Manzil asks which role you're applying for, by voice or typed, and the call starts.
+
+**How the call works**
+
+- Manzil speaks each question, then listens straight away. Just answer out loud. About 3.5 seconds after you stop talking, your answer is sent and Manzil reacts and asks the next question. There's no button to press.
+- **Mute** stops listening until you unmute. **Send now** sends straight away, and you can type an answer instead of speaking.
+- Say "Can you repeat that?" to hear the question again.
+- There's no set number of questions. The interview goes on until you press **End & get feedback**.
+
+**What it asks**
+
+After "Tell me about yourself", the questions rotate through these kinds, like a real interview:
+
+| Kind | Where the questions come from |
+|---|---|
+| Resume | Written by the AI about one project, job, skill or certificate on your resume, a different one each time |
+| Technical | Real questions from interview-prep and hiring sites such as Indeed, Glassdoor, Naukri, GeeksforGeeks and Toptal |
+| DSA | Classic problems you answer out loud, with your approach and its time complexity. No code needed |
+| SQL | SQL and data problems in place of DSA for data roles, such as Data Analyst, Business Analyst and Data Engineer |
+| Scenario | "Suppose…" questions about real situations in that job |
+| Behavioural and HR | Real questions from the same sites, plus widely asked ones |
+| Follow-up | When an answer is vague, Manzil digs deeper, at most once every 3 questions |
+
+Roles without coding rounds, such as Marketing or Design, get scenario questions instead of DSA. A question is never asked twice, even when two sites word it differently. When every real question of a kind has been asked, the AI writes new ones for the role.
+
+**How it's scored**
+
+The AI rates each answer from 1 to 5 against what a strong answer to that kind of question includes, such as the STAR order for behavioural questions or the right approach and complexity for DSA. Where the source site gives notes on a good answer, those are used too. The score is the average rating as a percentage, worked out by plain code, overall and for each kind of question. Every answer gets a tip, and a model answer or a stronger version of yours.
+
+**Where the questions come from**
+
+With `TAVILY_API_KEY` set, `interview_questions.py` searches interview-prep and hiring sites for the role and copies the questions word for word from those pages. The AI only sorts them into kinds. Each role's questions are saved for 7 days in `interview_questions_cache.json`, so a role is searched at most once a week. Only the role is sent to Tavily, never your resume.
+
+Without a key, or when a search finds too few, the questions come from `interview_bank.json`. It has technical questions for 10 role families, widely asked behavioural and HR questions, and DSA and SQL problems with the approach interviewers expect. To cover a new role, add a family with its own keywords there.
+
+To see the questions for a role without starting a call, run:
+
+```bash
+python interview_questions.py "Web Developer"
+```
+
+**Where interviews are saved**
+
+Each finished interview, with its results and video, is saved in your browser's own storage (IndexedDB) on your computer. The server keeps nothing about the interview, and the video never leaves your device. **Save video to my computer** puts a `.webm` file in your Downloads folder, and **Download results** saves the feedback as a text file. Clearing your browser's site data, or using a different browser, means the saved interviews aren't there.
+
 ## Limits
 
 - It reads PDFs with selectable text. Scanned PDFs need OCR first.
 - Jobs come only from the companies in `companies.json`, and skill matching uses the list in `live_jobs.py`.
 - AI answers can be wrong. Check every cover letter before you send it.
 - A resume belongs to the browser it was uploaded in. There are no user accounts yet.
+- Voice answers in the Interview Coach need Chrome or Edge. They use the browser's speech recognition, which in Chrome runs on Google's servers and needs an internet connection. Type your answers if you'd rather not use it.
+- Interview questions found on the web are sorted by the AI, so now and then one may be labelled as the wrong kind.
 
 ## Where the jobs come from
 
